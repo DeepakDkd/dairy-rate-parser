@@ -42,6 +42,26 @@ def test_callback_signs_exact_posted_bytes(monkeypatch) -> None:
     assert calls == ["https://example.invalid/callback"]
 
 
+def test_ocr_retries_initialization_and_reuses_engine(monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import numpy as np
+    from app.services.ocr_extractor import OcrExtractor
+
+    engine = Mock(return_value=[])
+    factory = Mock(side_effect=[RuntimeError("model unavailable"), engine])
+    monkeypatch.setitem(sys.modules, "rapidocr", SimpleNamespace(RapidOCR=factory))
+    extractor = OcrExtractor()
+    factory.assert_not_called()
+    image = np.zeros((10, 10, 3), dtype=np.uint8)
+    with pytest.raises(RuntimeError, match="model unavailable"):
+        extractor.extract_boxes(image)
+    assert extractor.extract_boxes(image) == []
+    assert extractor.recognize_single_crop(image) == ("", 0.0)
+    assert factory.call_count == 2
+
+
 def test_health_endpoint() -> None:
     resp = client.get("/health")
     assert resp.status_code == 200

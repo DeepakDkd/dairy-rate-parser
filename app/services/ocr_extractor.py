@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any
 
 import numpy as np
-
-from app.core.config import get_settings
 
 
 @dataclass
@@ -23,50 +22,21 @@ class OcrBox:
 
 
 class OcrExtractor:
-    """Lazy-loaded OCR wrapper using RapidOCR (with optional PaddleOCR backend)."""
+    """Load RapidOCR once when the first image needs recognition."""
 
-    def __init__(self, engine_preference: str = "auto") -> None:
-        self.engine_preference = engine_preference.lower()
-        self._engine_name: str | None = None
+    def __init__(self) -> None:
         self._rapid_engine: Any = None
-        self._paddle_engine: Any = None
-
-    def _ensure_engine(self) -> None:
-        if self._engine_name is not None:
-            return
-
-        if self.engine_preference == "paddleocr":
-            self._init_paddle()
-            return
-
-        if self.engine_preference == "rapidocr":
-            self._init_rapid()
-            return
-
-        # Auto mode: prefer RapidOCR (fast ONNX PP-OCRv4, Python 3.14 compatible), fallback to PaddleOCR
-        try:
-            self._init_rapid()
-        except Exception:
-            self._init_paddle()
-
-    def _init_rapid(self) -> None:
-        from rapidocr import RapidOCR
-
-        self._rapid_engine = RapidOCR()
-        self._engine_name = "rapidocr"
-
-    def _init_paddle(self) -> None:
-        from paddleocr import PaddleOCR
-
-        self._paddle_engine = PaddleOCR(use_angle_cls=False, lang="en", show_log=False)
-        self._engine_name = "paddleocr"
+        self._init_lock = Lock()
 
     def extract_boxes(self, image_bgr: np.ndarray) -> list[OcrBox]:
-        """Run detection + recognition on an image and return normalized OcrBox items."""
-        self._ensure_engine()
-        if self._engine_name == "rapidocr":
-            return self._run_rapidocr(image_bgr)
-        return self._run_paddleocr(image_bgr)
+        """Run detection and recognition and return normalized boxes."""
+        if self._rapid_engine is None:
+            with self._init_lock:
+                if self._rapid_engine is None:
+                    from rapidocr import RapidOCR
+
+                    self._rapid_engine = RapidOCR()
+        return self._run_rapidocr(image_bgr)
 
     def recognize_single_crop(self, cell_bgr: np.ndarray) -> tuple[str, float]:
         """Run OCR on a single padded cell crop, returning (text, confidence)."""
@@ -105,17 +75,6 @@ class OcrExtractor:
                 boxes.append(self._poly_to_ocr_box(poly, str(txt), float(score)))
         return boxes
 
-    def _run_paddleocr(self, image_bgr: np.ndarray) -> list[OcrBox]:
-        result = self._paddle_engine.ocr(image_bgr, cls=False)
-        boxes: list[OcrBox] = []
-        if not result or not result[0]:
-            return boxes
-        for line in result[0]:
-            poly = line[0]
-            txt, score = line[1]
-            boxes.append(self._poly_to_ocr_box(poly, str(txt), float(score)))
-        return boxes
-
     @staticmethod
     def _poly_to_ocr_box(poly: Any, text: str, confidence: float) -> OcrBox:
         pts = np.array(poly, dtype=float)
@@ -135,13 +94,9 @@ class OcrExtractor:
         )
 
 
-_shared_extractor: OcrExtractor | None = None
+_shared_extractor = OcrExtractor()
 
 
 def get_ocr_extractor() -> OcrExtractor:
-    """Return shared OCR extractor singleton."""
-    global _shared_extractor
-    if _shared_extractor is None:
-        settings = get_settings()
-        _shared_extractor = OcrExtractor(engine_preference=settings.ocr_engine)
+    """Return the shared extractor without loading OCR models for digital PDFs."""
     return _shared_extractor

@@ -11,7 +11,6 @@ class Settings(BaseSettings):
     environment: str = "development"
     rate_chart_app_url: str = ""
     port: int = 8000
-    ocr_engine: str = "auto"  # auto | rapidocr | paddleocr
     http_timeout_seconds: float = 30.0
     webhook_max_retries: int = 3
     low_confidence_threshold: float = 0.70

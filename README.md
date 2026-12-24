@@ -26,7 +26,10 @@ The parse endpoint requires bearer authentication. Callbacks to Dairy-Mate's `/a
 ```powershell
 python -m pytest tests -v
 ```
-
+(.venv) PS C:\D\project\dairy\dairy-rate-parser>python -m uvicorn main:app --reload --port 8000
+INFO:     Will watch for changes in these directories: ['C:\\D\\project\\dairy\\dairy-rate-parser']
+ERROR:    [WinError 10013] An attempt was made to access a socket in a way forbidden by its access permissions
+(.venv) PS C:\D\project\dairy\dairy-rate-parser> 
 ## Deployment and integration checks
 
 The Docker image defaults to `ENVIRONMENT=production`. Supply a private random `RATE_PARSER_SECRET_KEY` of at least 32 characters shared with Dairy-Mate, and the same `RATE_CHART_APP_URL` HTTPS origin on both services. Inject settings at runtime. The Docker build excludes local environment files. Python deployments outside Docker must explicitly set `ENVIRONMENT=production`.

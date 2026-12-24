@@ -4,6 +4,12 @@ Paths are relative to this repository. Match RATE IDs with the sibling `dairy-ma
 
 ## 2026-12-24
 
+### RATE-11 · Removed · Unavailable PaddleOCR fallback
+
+- **Before → after** — Removed the optional PaddleOCR import, backend and engine selector. RapidOCR loads on first use. A failed initialization keeps the original error and the next request can retry. Existing OCR_ENGINE settings are ignored.
+- **Where** — `app/services/ocr_extractor.py`, `app/core/config.py`, `.env.example` and `tests/test_parser.py`.
+- **Checks** — 12 tests passed including initialization failure, retry and engine reuse. Both RATE-02 sample JPEGs produced identical before and after grids with 114 cow and 300 buffalo prices and no flags. No dependency or database changes.
+
 ### RATE-10 · Changed · Phase 8 parser deployment checks
 
 - **Before → after** — Version 1.1.0 restricts async jobs to Dairy-Mate source and callback routes. Removed filesystem downloads and redirect following. Both endpoints cap total file bytes and count. Production startup requires an HTTPS app origin and a private key of at least 32 characters.
