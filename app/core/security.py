@@ -1,8 +1,6 @@
 import hashlib
 import hmac
-import json
 import secrets
-from typing import Any
 
 
 def verify_bearer_token(authorization_header: str | None, expected_secret: str) -> bool:
@@ -15,7 +13,6 @@ def verify_bearer_token(authorization_header: str | None, expected_secret: str) 
     return secrets.compare_digest(parts[1].strip(), expected_secret)
 
 
-def sign_webhook_payload(payload: dict[str, Any], secret: str) -> str:
-    """Compute HMAC-SHA256 hex digest for webhook payload verification."""
-    body = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+def sign_webhook_payload(body: bytes, secret: str) -> str:
+    """Sign the exact bytes sent on the wire, including float and Unicode formatting."""
     return hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()

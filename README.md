@@ -5,13 +5,15 @@ FastAPI microservice for extracting milk procurement rate charts (**Fat × LR** 
 ## Local Setup
 
 ```powershell
-cd services/dairy-rate-parser
+cd dairy-rate-parser
 .\.venv\Scripts\Activate.ps1
 copy .env.example .env
 uvicorn main:app --reload --port 8000
 ```
 
-Interactive OpenAPI docs: `http://localhost:8000/docs`
+For a fresh installation, replace the example secret with the same private `RATE_PARSER_SECRET_KEY` used in Dairy-Mate's `.env.local`. Keep existing configured files when restarting. Set `RATE_PARSER_URL=http://127.0.0.1:8000` and `RATE_CHART_APP_URL=http://127.0.0.1:3000` in Dairy-Mate and run both services. Interactive OpenAPI docs are at `http://localhost:8000/docs`.
+
+The parse endpoint requires bearer authentication. Callbacks to Dairy-Mate's `/api/rate-chart/webhook` use `X-Parser-Signature`, the lowercase HMAC-SHA256 hex digest of the raw JSON request bytes. Verify before decoding. Callback requests omit the bearer secret. Failed delivery retries with exponential backoff.
 
 ## Endpoints
 

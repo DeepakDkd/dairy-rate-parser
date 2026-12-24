@@ -4,6 +4,12 @@ Paths are relative to this repository. Match RATE IDs with the sibling `dairy-ma
 
 ## 2026-12-24
 
+### RATE-05 · Changed · Signed callbacks to Dairy-Mate
+
+- **Before → after** — Serialize once and sign the exact bytes sent. The callback no longer forwards the bearer secret. Only a 2xx response confirms delivery. Failed downloads return a generic message to avoid exposing temporary source links.
+- **Where** — `app/core/security.py`, `app/services/pipeline.py`, `tests/test_parser.py` and `README.md`. See RATE-05 in Dairy-Mate for dispatch and storage.
+- **Checks** — Seven Python tests passed. Local FastAPI → Next.js callback stored both sections from the two-page sample. Production deployment untested.
+
 ### RATE-02 · Verified · Multi-page FAT × LR extraction
 
 - **Inputs** — `../dairy-mate/public/data/rate1.jpeg` and `rate2.jpeg`, separately and together. Parser revision `337f1a6`. No service code changed.

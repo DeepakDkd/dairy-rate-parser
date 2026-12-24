@@ -1,4 +1,12 @@
 from pathlib import Path
+import asyncio
+import hashlib
+import hmac
+import json
+
+import httpx
+from app.models.schemas import WebhookPayload
+from app.services.pipeline import dispatch_webhook
 
 from fastapi.testclient import TestClient
 
@@ -9,6 +17,26 @@ from app.services.validator import validate_section
 from main import app
 
 client = TestClient(app)
+
+
+def test_callback_signs_exact_posted_bytes(monkeypatch) -> None:
+    payload = WebhookPayload(
+        job_id="check", dairy_id=1, status="FAILED", method="FAT_LR",
+        axis_x="LR", source_pages=1, confidence_score=0.0, error_message="No rows ₹",
+    )
+    calls = []
+
+    async def capture(self, url, *, content, headers):
+        key = get_settings().rate_parser_secret_key.encode()
+        assert headers["X-Parser-Signature"] == hmac.new(key, content, hashlib.sha256).hexdigest()
+        assert "Authorization" not in headers
+        assert json.loads(content) == payload.model_dump(mode="json")
+        calls.append(url)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", capture)
+    asyncio.run(dispatch_webhook(payload, "https://example.invalid/callback"))
+    assert calls == ["https://example.invalid/callback"]
 
 
 def test_health_endpoint() -> None:

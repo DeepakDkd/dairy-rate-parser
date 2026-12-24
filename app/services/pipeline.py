@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import json
+import logging
 from pathlib import Path
 from typing import Sequence
 
@@ -123,24 +125,24 @@ def process_documents_sync(
 async def dispatch_webhook(payload: WebhookPayload, webhook_url: str) -> None:
     """POST parsed result back to Next.js webhook with HMAC signature and retries."""
     settings = get_settings()
-    body_dict = payload.model_dump(mode="json")
-    signature = sign_webhook_payload(body_dict, settings.rate_parser_secret_key)
+    body = json.dumps(payload.model_dump(mode="json"), separators=(",", ":"), sort_keys=True).encode()
+    signature = sign_webhook_payload(body, settings.rate_parser_secret_key)
     headers = {
         "Content-Type": "application/json",
         "X-Parser-Signature": signature,
-        "Authorization": f"Bearer {settings.rate_parser_secret_key}",
     }
 
     async with httpx.AsyncClient(timeout=settings.http_timeout_seconds) as client:
         for attempt in range(1, settings.webhook_max_retries + 1):
             try:
-                resp = await client.post(webhook_url, json=body_dict, headers=headers)
-                if resp.status_code < 400:
+                resp = await client.post(webhook_url, content=body, headers=headers)
+                if resp.is_success:
                     return
             except httpx.HTTPError:
                 pass
             if attempt < settings.webhook_max_retries:
                 await asyncio.sleep(2 ** (attempt - 1))
+    logging.getLogger(__name__).error("Webhook delivery failed for job %s", payload.job_id)
 
 
 async def run_parse_job(job: ParseJobRequest) -> None:
@@ -161,6 +163,8 @@ async def run_parse_job(job: ParseJobRequest) -> None:
             job.method,
         )
     except Exception as exc:
+        # HTTP exceptions can include the full temporary download URL.
+        logging.getLogger(__name__).error("Job %s failed (%s)", job.job_id, type(exc).__name__)
         result = WebhookPayload(
             job_id=job.job_id,
             dairy_id=job.dairy_id,
@@ -171,7 +175,7 @@ async def run_parse_job(job: ParseJobRequest) -> None:
             confidence_score=0.0,
             sections=[],
             warnings=[],
-            error_message=f"Rate parser job failed: {exc}",
+            error_message="Could not download or read the chart. Check the source files and retry.",
         )
 
     await dispatch_webhook(result, job.webhook_url)
