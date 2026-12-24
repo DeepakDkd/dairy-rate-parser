@@ -4,6 +4,12 @@ Paths are relative to this repository. Match RATE IDs with the sibling `dairy-ma
 
 ## 2026-12-24
 
+### RATE-10 · Changed · Phase 8 parser deployment checks
+
+- **Before → after** — Version 1.1.0 restricts async jobs to Dairy-Mate source and callback routes. Removed filesystem downloads and redirect following. Both endpoints cap total file bytes and count. Production startup requires an HTTPS app origin and a private key of at least 32 characters.
+- **Where** — `app/core/{config,security}.py`, `app/api/v1/endpoints/parser.py`, `app/services/pipeline.py`, `main.py`, Dockerfile, new `.dockerignore`, `.env.example`, README and `tests/test_parser.py`.
+- **Checks** — 11 pytest tests and Dairy-Mate RATE-10 rollback flow passed. The local Docker image excluded the environment file and extracted 414 prices in two sections from both JPEGs. The Python process peaked at 403,080 KiB RSS in one run. Hosted deployment remains unverified.
+
 ### RATE-05 · Changed · Signed callbacks to Dairy-Mate
 
 - **Before → after** — Serialize once and sign the exact bytes sent. The callback no longer forwards the bearer secret. Only a 2xx response confirms delivery. Failed downloads return a generic message to avoid exposing temporary source links.

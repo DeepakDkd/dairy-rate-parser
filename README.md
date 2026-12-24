@@ -26,3 +26,11 @@ The parse endpoint requires bearer authentication. Callbacks to Dairy-Mate's `/a
 ```powershell
 python -m pytest tests -v
 ```
+
+## Deployment and integration checks
+
+The Docker image defaults to `ENVIRONMENT=production`. Supply a private random `RATE_PARSER_SECRET_KEY` of at least 32 characters shared with Dairy-Mate, and the same `RATE_CHART_APP_URL` HTTPS origin on both services. Inject settings at runtime. The Docker build excludes local environment files. Python deployments outside Docker must explicitly set `ENVIRONMENT=production`.
+
+Async jobs accept only Dairy-Mate source links under `/api/rate-chart/source/{id}` and the matching `/api/rate-chart/webhook`. Redirects and filesystem sources are unsupported. For local development leave the parser's `RATE_CHART_APP_URL` unset to allow a shared loopback origin. Use the multipart preview endpoint for local files. Both endpoints limit input to eight files and 4 MiB combined.
+
+With this service running locally on port 8000, follow Phase 8 in the sibling Dairy-Mate repository's `docs/RATE_PARSER_SPEC.md` to exercise signed downloads, OCR, callback and seller pricing on a demo database.

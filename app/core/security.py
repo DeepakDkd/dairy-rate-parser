@@ -1,6 +1,20 @@
 import hashlib
 import hmac
 import secrets
+import re
+
+
+def valid_job_urls(origin: str, webhook: str, sources: list[str]) -> bool:
+    """Only the configured Dairy-Mate routes, or a shared loopback origin in development."""
+    callback = "/api/rate-chart/webhook"
+    if not origin:
+        origin = webhook.removesuffix(callback)
+        if not re.fullmatch(r"http://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", origin):
+            return False
+    if webhook != origin + callback or not 1 <= len(sources) <= 8:
+        return False
+    source = re.compile(re.escape(origin) + r"/api/rate-chart/source/[1-9][0-9]*\?[^#\s]+")
+    return all(source.fullmatch(url) for url in sources)
 
 
 def verify_bearer_token(authorization_header: str | None, expected_secret: str) -> bool:

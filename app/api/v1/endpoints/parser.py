@@ -1,5 +1,7 @@
 import asyncio
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+from app.core.config import get_settings
+from app.core.security import valid_job_urls
 
 from app.api.v1.deps import require_api_key
 from app.models.schemas import (
@@ -9,7 +11,7 @@ from app.models.schemas import (
     RateMethodInput,
     WebhookPayload,
 )
-from app.services.pipeline import process_documents_sync, run_parse_job
+from app.services.pipeline import MAX_BYTES, process_documents_sync, run_parse_job
 
 router = APIRouter()
 
@@ -28,6 +30,8 @@ async def start_parse_job(
     Queue an asynchronous multi-image or PDF rate chart parsing job.
     Immediately responds with 202 Accepted and posts extracted sections to webhook_url.
     """
+    if not valid_job_urls(get_settings().rate_chart_app_url, payload.webhook_url, payload.file_urls):
+        raise HTTPException(422, "Expected 1–8 Dairy-Mate source links and its callback URL.")
     background_tasks.add_task(run_parse_job, payload)
     return ParseAcceptedResponse(
         job_id=payload.job_id,
@@ -53,8 +57,14 @@ async def parse_uploaded_files_sync(
     Synchronous multipart upload endpoint for local testing, Swagger UI, and direct previews.
     """
     file_tuples: list[tuple[str, bytes]] = []
+    if not 1 <= len(files) <= 8:
+        raise HTTPException(422, "Upload 1–8 files.")
+    remaining = MAX_BYTES
     for f in files:
-        content = await f.read()
+        content = await f.read(remaining + 1)
+        remaining -= len(content)
+        if remaining < 0:
+            raise HTTPException(413, "Combined files exceed 4 MB.")
         file_tuples.append((f.filename or "upload.jpg", content))
 
     return await asyncio.to_thread(

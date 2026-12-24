@@ -5,8 +5,11 @@ import hmac
 import json
 
 import httpx
+import pytest
+from app.core.config import Settings
+from app.core.security import valid_job_urls
 from app.models.schemas import WebhookPayload
-from app.services.pipeline import dispatch_webhook
+from app.services.pipeline import dispatch_webhook, _fetch_file_bytes
 
 from fastapi.testclient import TestClient
 
@@ -140,6 +143,7 @@ def test_outlier_spike_flagged_with_suggested_value() -> None:
 
 def test_parse_endpoint_accepts_multi_urls_with_valid_auth(monkeypatch) -> None:
     settings = get_settings()
+    monkeypatch.setattr(settings, "rate_chart_app_url", "https://example.com")
 
     async def noop_job(_job) -> None:
         return None
@@ -155,14 +159,63 @@ def test_parse_endpoint_accepts_multi_urls_with_valid_auth(monkeypatch) -> None:
             "milk_type": "AUTO",
             "method": "FAT_LR",
             "file_urls": [
-                "https://example.com/rate1.jpeg",
-                "https://example.com/rate2.jpeg",
+                "https://example.com/api/rate-chart/source/1?signature=fixture",
+                "https://example.com/api/rate-chart/source/2?signature=fixture",
             ],
-            "webhook_url": "https://example.com/webhook",
+            "webhook_url": "https://example.com/api/rate-chart/webhook",
         },
     )
     assert resp.status_code == 202
     assert resp.json()["status"] == "QUEUED"
+
+
+def test_restrict_job_routes_and_count() -> None:
+    origin = "https://example.com"
+    callback = origin + "/api/rate-chart/webhook"
+    source = origin + "/api/rate-chart/source/1?signature=fixture"
+    assert valid_job_urls(origin, callback, [source] * 8)
+    assert not valid_job_urls(origin, callback, [source] * 9)
+    assert not valid_job_urls(origin, callback, ["file:///sample.jpeg"])
+    assert not valid_job_urls(origin, callback, [source.replace("example.com", "other.invalid")])
+    assert not valid_job_urls(origin, callback + "/extra", [source])
+    assert not valid_job_urls("", callback, [source])
+
+
+def test_production_requires_origin_and_key() -> None:
+    origin = "https://example.com"
+    def settings(key, host):
+        return Settings(_env_file=None, environment="production", rate_parser_secret_key=key, rate_chart_app_url=host)
+    with pytest.raises(ValueError):
+        settings("dev-secret-key", origin)
+    with pytest.raises(ValueError):
+        settings("x" * 32, "http://example.com")
+    assert settings("x" * 32, origin + "/").rate_chart_app_url == origin
+
+
+def test_sync_combined_limit() -> None:
+    resp = client.post("/api/v1/parse-sync",
+        headers={"Authorization": f"Bearer {get_settings().rate_parser_secret_key}"},
+        files=[("files", ("one.jpg", b"x" * (4 * 1024 * 1024))), ("files", ("two.jpg", b"x"))])
+    assert resp.status_code == 413
+
+
+def test_download_limits_and_redirects(monkeypatch) -> None:
+    calls = []
+
+    def respond(request):
+        calls.append(request.url.path)
+        if request.url.path == "/redirect":
+            return httpx.Response(302, headers={"location": "/elsewhere"})
+        return httpx.Response(200, content=b"1234")
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(
+        transport=httpx.MockTransport(respond), **kwargs))
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(_fetch_file_bytes("https://example.com/redirect", 1, 4))
+    with pytest.raises(ValueError, match="Combined files"):
+        asyncio.run(_fetch_file_bytes("https://example.com/chart", 1, 3))
+    assert calls == ["/redirect", "/chart"]
 
 
 def test_fat_axis_digit_misread_auto_healed() -> None:

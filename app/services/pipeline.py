@@ -4,7 +4,6 @@ import asyncio
 import gc
 import json
 import logging
-from pathlib import Path
 from typing import Sequence
 
 import httpx
@@ -25,16 +24,19 @@ from app.services.preprocessor import preprocess_page_image
 from app.services.validator import validate_section
 
 
-async def _fetch_file_bytes(url: str, timeout: float) -> tuple[bytes, str]:
-    """Download remote file URL (or read local file:// URI in dev/test)."""
-    if url.startswith("file://"):
-        local_path = Path(url.removeprefix("file://"))
-        return local_path.read_bytes(), local_path.name
+MAX_BYTES = 4 * 1024 * 1024
 
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-        resp = await client.get(url)
-        resp.raise_for_status()
-        return resp.content, url
+
+async def _fetch_file_bytes(url: str, timeout: float, remaining: int) -> tuple[bytes, str]:
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+        async with client.stream("GET", url) as resp:
+            resp.raise_for_status()
+            data = bytearray()
+            async for chunk in resp.aiter_bytes(65536):
+                if len(data) + len(chunk) > remaining:
+                    raise ValueError("Combined files exceed 4 MB")
+                data.extend(chunk)
+            return bytes(data), url
 
 
 def process_documents_sync(
@@ -150,8 +152,10 @@ async def run_parse_job(job: ParseJobRequest) -> None:
     settings = get_settings()
     try:
         fetched: list[tuple[str, bytes]] = []
+        remaining = MAX_BYTES
         for idx, url in enumerate(job.file_urls, start=1):
-            content, name = await _fetch_file_bytes(url, settings.http_timeout_seconds)
+            content, name = await _fetch_file_bytes(url, settings.http_timeout_seconds, remaining)
+            remaining -= len(content)
             fetched.append((name or f"page_{idx}", content))
 
         result = await asyncio.to_thread(
