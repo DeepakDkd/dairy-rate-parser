@@ -1,5 +1,6 @@
 import asyncio
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile, status
+from typing import Literal
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Response, UploadFile, status
 from app.core.config import get_settings
 from app.core.security import valid_job_urls
 
@@ -11,27 +12,29 @@ from app.models.schemas import (
     RateMethodInput,
     WebhookPayload,
 )
-from app.services.pipeline import MAX_BYTES, process_documents_sync, run_parse_job
+from app.services.pipeline import MAX_BYTES, parse_sources, process_documents_sync, run_parse_job
 
 router = APIRouter()
 
 
 @router.post(
     "/parse",
-    response_model=ParseAcceptedResponse,
-    status_code=status.HTTP_202_ACCEPTED,
+    response_model=WebhookPayload | ParseAcceptedResponse,
+    responses={202: {"model": ParseAcceptedResponse}},
     dependencies=[Depends(require_api_key)],
 )
 async def start_parse_job(
     payload: ParseJobRequest,
     background_tasks: BackgroundTasks,
-) -> ParseAcceptedResponse:
-    """
-    Queue an asynchronous multi-image or PDF rate chart parsing job.
-    Immediately responds with 202 Accepted and posts extracted sections to webhook_url.
-    """
+    response: Response,
+    mode: Literal["sync", "async"] = "async",
+) -> WebhookPayload | ParseAcceptedResponse:
+    """Keep the original webhook contract for callers that omit the mode."""
     if not valid_job_urls(get_settings().rate_chart_app_url, payload.webhook_url, payload.file_urls):
         raise HTTPException(422, "Expected 1–8 Dairy-Mate source links and its callback URL.")
+    if mode == "sync":
+        return await parse_sources(payload)
+    response.status_code = status.HTTP_202_ACCEPTED
     background_tasks.add_task(run_parse_job, payload)
     return ParseAcceptedResponse(
         job_id=payload.job_id,

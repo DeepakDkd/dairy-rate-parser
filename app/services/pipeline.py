@@ -147,8 +147,8 @@ async def dispatch_webhook(payload: WebhookPayload, webhook_url: str) -> None:
     logging.getLogger(__name__).error("Webhook delivery failed for job %s", payload.job_id)
 
 
-async def run_parse_job(job: ParseJobRequest) -> None:
-    """Background async job runner: download inputs -> parse -> deliver webhook."""
+async def parse_sources(job: ParseJobRequest) -> WebhookPayload:
+    """Download the authorized files and parse them for either delivery mode."""
     settings = get_settings()
     try:
         fetched: list[tuple[str, bytes]] = []
@@ -158,7 +158,7 @@ async def run_parse_job(job: ParseJobRequest) -> None:
             remaining -= len(content)
             fetched.append((name or f"page_{idx}", content))
 
-        result = await asyncio.to_thread(
+        return await asyncio.to_thread(
             process_documents_sync,
             fetched,
             job.job_id,
@@ -169,7 +169,7 @@ async def run_parse_job(job: ParseJobRequest) -> None:
     except Exception as exc:
         # HTTP exceptions can include the full temporary download URL.
         logging.getLogger(__name__).error("Job %s failed (%s)", job.job_id, type(exc).__name__)
-        result = WebhookPayload(
+        return WebhookPayload(
             job_id=job.job_id,
             dairy_id=job.dairy_id,
             status="FAILED",
@@ -182,4 +182,6 @@ async def run_parse_job(job: ParseJobRequest) -> None:
             error_message="Could not download or read the chart. Check the source files and retry.",
         )
 
-    await dispatch_webhook(result, job.webhook_url)
+
+async def run_parse_job(job: ParseJobRequest) -> None:
+    await dispatch_webhook(await parse_sources(job), job.webhook_url)

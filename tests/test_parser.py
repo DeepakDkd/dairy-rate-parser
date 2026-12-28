@@ -192,6 +192,36 @@ def test_parse_endpoint_accepts_multi_urls_with_valid_auth(monkeypatch) -> None:
     assert resp.json()["status"] == "QUEUED"
 
 
+def test_sync_returns_result_without_webhook(monkeypatch) -> None:
+    settings = get_settings()
+    origin = "https://example.com"
+    monkeypatch.setattr(settings, "rate_chart_app_url", origin)
+    body = {
+        "job_id": "direct", "dairy_id": 1,
+        "file_urls": [origin + "/api/rate-chart/source/1?signature=fixture"],
+        "webhook_url": origin + "/api/rate-chart/webhook",
+    }
+    headers = {"Authorization": f"Bearer {settings.rate_parser_secret_key}"}
+
+    async def failed_download(*args):
+        raise httpx.ReadTimeout("unavailable")
+
+    async def unexpected_callback(*args):
+        pytest.fail("sync must not deliver a webhook")
+
+    monkeypatch.setattr("app.services.pipeline._fetch_file_bytes", failed_download)
+    monkeypatch.setattr("app.services.pipeline.dispatch_webhook", unexpected_callback)
+    url = "/api/v1/parse?mode=sync"
+    assert client.post(url, json=body).status_code == 401
+    response = client.post(url, headers=headers, json=body)
+    assert response.status_code == 200
+    assert response.json()["job_id"] == "direct"
+    assert response.json()["status"] == "FAILED"
+    assert "signature" not in response.text
+    body["file_urls"] = ["https://other.invalid/file"]
+    assert client.post(url, headers=headers, json=body).status_code == 422
+
+
 def test_restrict_job_routes_and_count() -> None:
     origin = "https://example.com"
     callback = origin + "/api/rate-chart/webhook"

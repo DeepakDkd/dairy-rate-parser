@@ -18,8 +18,11 @@ The parse endpoint requires bearer authentication. Callbacks to Dairy-Mate's `/a
 ## Endpoints
 
 - `GET /health` — Render keep-alive health probe
-- `POST /api/v1/parse` — Async multi-image / PDF job (`file_urls[]`, `milk_type: AUTO|COW|BUFFALO`, `method: FAT_LR|FAT_SNF|AUTO`) returning `202 Accepted` and posting `sections[]` to `webhook_url`
+- `POST /api/v1/parse?mode=sync` — DairyMate's default. Returns the completed result as HTTP 200 JSON. The shared request still validates the app origin and webhook URL but sends no callback.
+- `POST /api/v1/parse?mode=async` — Returns HTTP 202 and posts the signed result to `webhook_url`. Omitting the query parameter preserves this original API behavior.
 - `POST /api/v1/parse-sync` — Synchronous multipart upload for local testing & direct inspection
+
+Set `RATE_PARSER_MODE=sync` or `async` on the Next.js server and restart it. Use sync on request-based Cloud Run. Async requires a host that keeps background work running after the response.
 
 ## Running Tests
 

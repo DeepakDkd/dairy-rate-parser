@@ -4,6 +4,12 @@ Paths are relative to this repository. Match RATE IDs with the sibling `dairy-ma
 
 ## 2026-12-28
 
+### RATE-13 · Added · Direct and webhook delivery
+
+- **Before → after** — DairyMate can request the completed JSON during the HTTP request. Legacy clients keep the signed callback. Both paths use the same download, OCR and validation functions.
+- **Where** — `app/api/v1/endpoints/parser.py`, `app/services/pipeline.py`, `tests/test_parser.py` and `README.md`.
+- **Checks** — 13 Python tests passed. Both modes passed isolated PostgreSQL and Chrome verification with 414 matching rates. No migration.
+
 ### RATE-12 · Changed · CPU use during chart recognition
 
 - **Before → after** — OpenCV and ONNX Runtime sized thread pools from the host. Both now use one thread per operation to reduce contention under CPU quotas. Recognition batches and missing-cell retries retain their existing behavior.
