@@ -2,6 +2,14 @@
 
 Paths are relative to this repository. Match RATE IDs with the sibling `dairy-mate/CHANGELOG.md`. Run `git show --name-status <commit>` to inspect affected files.
 
+## 2026-12-29
+
+### RATE-14 · Changed · Chart resource limits
+
+- **Before → after** — Check image headers before OpenCV decoding, bound PDF pages and scan dimensions, and process scans one at a time in source order. Limit failures reach both delivery modes and multipart preview.
+- **Where** — `app/services/{pipeline,preprocessor,pdf_extractor}.py`, `app/api/v1/endpoints/parser.py`, tests and README. See DairyMate RATE-14 for browser compression.
+- **Checks** — 17 Python tests passed. Local OCR matched 414 reference prices on the sample pair, larger copies, Chrome outputs and a scanned PDF. A digital table matched 18 prices. Source downloads and callbacks were isolated.
+
 ## 2026-12-28
 
 ### RATE-13 · Added · Direct and webhook delivery

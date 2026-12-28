@@ -19,8 +19,8 @@ from app.models.schemas import (
 )
 from app.services.grid_reconstructor import map_ocr_to_raw_page, reconstruct_sections
 from app.services.ocr_extractor import get_ocr_extractor
-from app.services.pdf_extractor import ExtractedRawPage, extract_pdf_tables, is_pdf_bytes
-from app.services.preprocessor import preprocess_page_image
+from app.services.pdf_extractor import MAX_PAGES, ExtractedRawPage, extract_pdf_tables, is_pdf_bytes
+from app.services.preprocessor import ChartLimitError, preprocess_page_image
 from app.services.validator import validate_section
 
 
@@ -52,27 +52,19 @@ def process_documents_sync(
     """
     ocr = get_ocr_extractor()
     raw_pages: list[ExtractedRawPage] = []
-    page_counter = 1
-
     for filename, data in files:
-        if is_pdf_bytes(data, filename):
-            digital_pages, scanned_imgs = extract_pdf_tables(data)
-            for dp in digital_pages:
-                dp.page_number = page_counter
-                raw_pages.append(dp)
-                page_counter += 1
-            for img_bytes in scanned_imgs:
-                table_roi, geometry = preprocess_page_image(img_bytes)
-                raw_page = map_ocr_to_raw_page(page_counter, table_roi, geometry, ocr)
-                raw_pages.append(raw_page)
-                page_counter += 1
-                del table_roi, geometry
-                gc.collect()
-        else:
-            table_roi, geometry = preprocess_page_image(data)
-            raw_page = map_ocr_to_raw_page(page_counter, table_roi, geometry, ocr)
-            raw_pages.append(raw_page)
-            page_counter += 1
+        remaining = MAX_PAGES - len(raw_pages)
+        if remaining <= 0:
+            raise ChartLimitError("Upload at most 8 pages in total.")
+        pages = extract_pdf_tables(data, remaining) if is_pdf_bytes(data, filename) else [data]
+        for page in pages:
+            number = len(raw_pages) + 1
+            if isinstance(page, ExtractedRawPage):
+                page.page_number = number
+                raw_pages.append(page)
+                continue
+            table_roi, geometry = preprocess_page_image(page)
+            raw_pages.append(map_ocr_to_raw_page(number, table_roi, geometry, ocr))
             del table_roi, geometry
             gc.collect()
 
@@ -179,7 +171,10 @@ async def parse_sources(job: ParseJobRequest) -> WebhookPayload:
             confidence_score=0.0,
             sections=[],
             warnings=[],
-            error_message="Could not download or read the chart. Check the source files and retry.",
+            error_message=(
+                str(exc) if isinstance(exc, ChartLimitError)
+                else "Could not download or read the chart. Check the source files and retry."
+            ),
         )
 
 

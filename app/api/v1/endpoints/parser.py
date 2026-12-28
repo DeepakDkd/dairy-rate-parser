@@ -13,6 +13,7 @@ from app.models.schemas import (
     WebhookPayload,
 )
 from app.services.pipeline import MAX_BYTES, parse_sources, process_documents_sync, run_parse_job
+from app.services.preprocessor import ChartLimitError
 
 router = APIRouter()
 
@@ -70,11 +71,9 @@ async def parse_uploaded_files_sync(
             raise HTTPException(413, "Combined files exceed 4 MB.")
         file_tuples.append((f.filename or "upload.jpg", content))
 
-    return await asyncio.to_thread(
-        process_documents_sync,
-        file_tuples,
-        job_id,
-        dairy_id,
-        milk_type,
-        method,
-    )
+    try:
+        return await asyncio.to_thread(
+            process_documents_sync, file_tuples, job_id, dairy_id, milk_type, method,
+        )
+    except ChartLimitError as exc:
+        raise HTTPException(422, str(exc)) from exc

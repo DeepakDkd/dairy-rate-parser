@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import io
 import math
 from dataclasses import dataclass
 
 import cv2
 import numpy as np
+from PIL import Image
 
 # The host may expose many cores even when the parser has a fractional CPU quota.
 cv2.setNumThreads(1)
@@ -20,8 +22,23 @@ class GridGeometry:
     merged_rows: set[int]
 
 
+class ChartLimitError(ValueError):
+    """A safe, user-facing chart resource limit."""
+
+
+def check_dimensions(width: int, height: int) -> None:
+    if min(width, height) < 1 or max(width, height) > 6000 or width * height > 16_000_000:
+        raise ChartLimitError("Images and scanned pages must be at most 6000 pixels per side and 16 megapixels.")
+
+
 def decode_image_bytes(image_bytes: bytes) -> np.ndarray:
     """Decode raw image bytes into an OpenCV BGR array."""
+    # Pillow reads the header without allocating the OpenCV pixel buffer.
+    try:
+        with Image.open(io.BytesIO(image_bytes), formats=("JPEG", "PNG")) as header:
+            check_dimensions(*header.size)
+    except Image.DecompressionBombError as exc:
+        raise ChartLimitError("Image exceeds the 16 megapixel limit.") from exc
     arr = np.frombuffer(image_bytes, dtype=np.uint8)
     image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
     if image is None:

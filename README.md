@@ -24,6 +24,8 @@ The parse endpoint requires bearer authentication. Callbacks to Dairy-Mate's `/a
 
 Set `RATE_PARSER_MODE=sync` or `async` on the Next.js server and restart it. Use sync on request-based Cloud Run. Async requires a host that keeps background work running after the response.
 
+Jobs accept up to eight pages total. Images, embedded scans and scanned page renders (180 dpi) are limited to 6000 pixels per side and 16 megapixels. Split longer PDFs or export smaller pages before retrying. Digital tables are extracted directly.
+
 ## Running Tests
 
 ```powershell

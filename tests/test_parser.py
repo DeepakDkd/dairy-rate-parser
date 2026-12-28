@@ -2,10 +2,13 @@ from pathlib import Path
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 
 import httpx
+import pypdfium2 as pdfium
 import pytest
+from PIL import Image
 from app.core.config import Settings
 from app.core.security import valid_job_urls
 from app.models.schemas import WebhookPayload
@@ -16,10 +19,68 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.services.grid_reconstructor import reconstruct_sections
 from app.services.pdf_extractor import ExtractedRawPage
+from app.services.preprocessor import ChartLimitError, check_dimensions, decode_image_bytes
 from app.services.validator import validate_section
 from main import app
 
 client = TestClient(app)
+
+
+def blank_pdf(pages=1, width=600, height=800):
+    buf = io.BytesIO()
+    with pdfium.PdfDocument.new() as doc:
+        for _ in range(pages):
+            doc.new_page(width, height).close()
+        doc.save(buf)
+    return buf.getvalue()
+
+
+def test_dimensions_before_decode(monkeypatch):
+    check_dimensions(4000, 4000)
+    check_dimensions(6000, 1000)
+    with pytest.raises(ChartLimitError):
+        check_dimensions(4000, 4001)
+    monkeypatch.setattr("cv2.imdecode", lambda *_: pytest.fail("decoded oversized image"))
+    for fmt in ("PNG", "JPEG"):
+        buf = io.BytesIO()
+        Image.new("L", (6001, 10)).save(buf, fmt)
+        with pytest.raises(ChartLimitError):
+            decode_image_bytes(buf.getvalue())
+
+
+def test_preview_limits_before_render(monkeypatch):
+    monkeypatch.setattr(pdfium.PdfPage, "render", lambda *_a, **_kw: pytest.fail("rendered oversized PDF"))
+    headers = {"Authorization": f"Bearer {get_settings().rate_parser_secret_key}"}
+    for data in (blank_pdf(9), blank_pdf(width=2401), blank_pdf(width=1800, height=1800)):
+        response = client.post("/api/v1/parse-sync", headers=headers, files={"files": ("chart.pdf", data)})
+        assert response.status_code == 422
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+def test_pdf_limit_in_both_modes(monkeypatch, mode):
+    origin = "https://example.com"
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rate_chart_app_url", origin)
+    callbacks = []
+
+    async def fetch(*args):
+        return blank_pdf(9), "chart.pdf"
+
+    async def callback(payload, url):
+        callbacks.append(payload.model_dump(mode="json"))
+
+    monkeypatch.setattr("app.services.pipeline._fetch_file_bytes", fetch)
+    monkeypatch.setattr("app.services.pipeline.dispatch_webhook", callback)
+    response = client.post(f"/api/v1/parse?mode={mode}", json={
+        "job_id": "oversize", "dairy_id": 1,
+        "file_urls": [origin + "/api/rate-chart/source/1?signature=fixture"],
+        "webhook_url": origin + "/api/rate-chart/webhook",
+    }, headers={"Authorization": f"Bearer {settings.rate_parser_secret_key}"})
+    assert response.status_code == (200 if mode == "sync" else 202)
+    assert len(callbacks) == (0 if mode == "sync" else 1)
+    result = response.json() if mode == "sync" else callbacks[0]
+    assert result["status"] == "FAILED"
+    assert "8 pages" in result["error_message"]
 
 
 def test_callback_signs_exact_posted_bytes(monkeypatch) -> None:

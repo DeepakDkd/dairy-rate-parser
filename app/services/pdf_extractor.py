@@ -1,11 +1,18 @@
 from __future__ import annotations
 
-import gc
 import io
+import math
+from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 
 import pdfplumber
 import pypdfium2 as pdfium
+
+from app.services.preprocessor import ChartLimitError, check_dimensions
+
+MAX_PAGES = 8
+RENDER_SCALE = 2.5
 
 
 @dataclass
@@ -25,18 +32,13 @@ def is_pdf_bytes(data: bytes, filename_or_url: str = "") -> bool:
     return filename_or_url.lower().split("?", 1)[0].endswith(".pdf")
 
 
-def extract_pdf_tables(pdf_bytes: bytes) -> tuple[list[ExtractedRawPage], list[bytes]]:
-    """
-    Extract tables directly via pdfplumber for digital PDFs.
-    If a page contains no native text tables (scanned PDF), render it to PNG bytes
-    page-by-page using pypdfium2 with explicit garbage collection.
-    """
-    digital_pages: list[ExtractedRawPage] = []
-    scanned_page_images: list[bytes] = []
-
-    with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
-        total_pages = len(pdf.pages)
-        pdfium_doc = None
+def extract_pdf_tables(pdf_bytes: bytes, remaining: int) -> Iterator[ExtractedRawPage | bytes]:
+    """Yield native tables or one lossless scan at a time in document order."""
+    with pdfium.PdfDocument(pdf_bytes) as doc, pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+        if not 1 <= len(doc) <= remaining:
+            raise ChartLimitError("Upload at most 8 pages in total.")
+        if len(pdf.pages) != len(doc):
+            raise ValueError("Inconsistent PDF page count.")
 
         for idx, page in enumerate(pdf.pages):
             page_num = idx + 1
@@ -62,35 +64,15 @@ def extract_pdf_tables(pdf_bytes: bytes) -> tuple[list[ExtractedRawPage], list[b
                         confs.append([1.0] * len(row_cells))
 
                 if cleaned_rows:
-                    digital_pages.append(
-                        ExtractedRawPage(
-                            page_number=page_num,
-                            rows=cleaned_rows,
-                            confidences=confs,
-                            merged_rows=merged,
-                        )
-                    )
+                    yield ExtractedRawPage(page_num, cleaned_rows, confs, merged)
                     continue
 
-            # Scanned PDF fallback: render single page to PNG bytes
-            if pdfium_doc is None:
-                pdfium_doc = pdfium.PdfDocument(pdf_bytes)
-            if idx < len(pdfium_doc):
-                pdf_page = pdfium_doc[idx]
-                bitmap = pdf_page.render(scale=2.5)
-                pil_img = bitmap.to_pil()
-                buf = io.BytesIO()
-                pil_img.save(buf, format="PNG")
-                scanned_page_images.append(buf.getvalue())
-                pil_img.close()
-                bitmap.close()
-                pdf_page.close()
-            gc.collect()
-
-        if pdfium_doc is not None:
-            pdfium_doc.close()
-            del pdfium_doc
-            gc.collect()
-
-    _ = total_pages
-    return digital_pages, scanned_page_images
+            for image in page.images:
+                check_dimensions(*image["srcsize"])
+            with closing(doc[idx]) as pdf_page:
+                width, height = pdf_page.get_size()
+                check_dimensions(math.ceil(width * RENDER_SCALE), math.ceil(height * RENDER_SCALE))
+                with closing(pdf_page.render(scale=RENDER_SCALE)) as bitmap, bitmap.to_pil() as image:
+                    buf = io.BytesIO()
+                    image.save(buf, format="PNG")
+            yield buf.getvalue()
