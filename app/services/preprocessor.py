@@ -6,6 +6,9 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+# The host may expose many cores even when the parser has a fractional CPU quota.
+cv2.setNumThreads(1)
+
 
 @dataclass
 class GridGeometry:

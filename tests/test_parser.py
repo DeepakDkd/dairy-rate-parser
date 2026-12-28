@@ -60,6 +60,9 @@ def test_ocr_retries_initialization_and_reuses_engine(monkeypatch) -> None:
     assert extractor.extract_boxes(image) == []
     assert extractor.recognize_single_crop(image) == ("", 0.0)
     assert factory.call_count == 2
+    params = factory.call_args.kwargs["params"]
+    assert params["EngineConfig.onnxruntime.intra_op_num_threads"] == 1
+    assert params["EngineConfig.onnxruntime.inter_op_num_threads"] == 1
 
 
 def test_health_endpoint() -> None:

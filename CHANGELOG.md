@@ -2,6 +2,14 @@
 
 Paths are relative to this repository. Match RATE IDs with the sibling `dairy-mate/CHANGELOG.md`. Run `git show --name-status <commit>` to inspect affected files.
 
+## 2026-12-28
+
+### RATE-12 · Changed · CPU use during chart recognition
+
+- **Before → after** — OpenCV and ONNX Runtime sized thread pools from the host. Both now use one thread per operation to reduce contention under CPU quotas. Recognition batches and missing-cell retries retain their existing behavior.
+- **Where** — `app/services/preprocessor.py`, `app/services/ocr_extractor.py` and `tests/test_parser.py`.
+- **Checks** — 12 tests passed. Docker runs at 0.1, 0.5, 1 and 2 vCPU with 512 MiB matched 414/414 prices on the JPEG pair and scanned PDF, and 18/18 on a digital table. At 1 vCPU the pair took 36.4 s including model initialization. The scan then took 41.1 s. Timings vary with host load.
+
 ## 2026-12-24
 
 ### RATE-11 · Removed · Unavailable PaddleOCR fallback

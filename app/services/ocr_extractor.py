@@ -35,7 +35,11 @@ class OcrExtractor:
                 if self._rapid_engine is None:
                     from rapidocr import RapidOCR
 
-                    self._rapid_engine = RapidOCR()
+                    # Avoid competing ONNX thread pools for detection, rotation and recognition.
+                    self._rapid_engine = RapidOCR(params={
+                        "EngineConfig.onnxruntime.intra_op_num_threads": 1,
+                        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                    })
         return self._run_rapidocr(image_bgr)
 
     def recognize_single_crop(self, cell_bgr: np.ndarray) -> tuple[str, float]:
