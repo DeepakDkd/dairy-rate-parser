@@ -4,6 +4,18 @@ Paths are relative to this repository. Match RATE IDs with the sibling `dairy-ma
 
 ## 2026-12-29
 
+### RATE-17 · Verified · Local operation with deployment paused
+
+- **Before → after** — Marked Cloud Run instructions as optional and guarded local setup against overwriting a configured environment. Existing Docker and parser behavior retained.
+- **Where** — `README.md`. See DairyMate RATE-17 for storage and integration checks.
+- **Checks** — 17 Python tests and both local DairyMate parser workflows passed. No cloud deployment.
+
+### RATE-16 · Changed · Cloud Run preparation
+
+- **Before → after** — Package only runtime code, pin the tested OCR engine and runtime, omit pytest and bytecode from the image, and run one Uvicorn worker with the injected port. Health now reports the app version. Replaced stale startup error output with PowerShell deployment instructions.
+- **Where** — `Dockerfile`, `requirements.txt`, `main.py`, `app/api/v1/endpoints/health.py`, `tests/test_parser.py` and `README.md`.
+- **Checks** — 17 tests and Docker pip check passed. Offline Linux amd64 at 1 CPU and 1 GiB returned 414/414 prices for multipart, direct and signed callback tests. Peak container memory reached 442.5 MiB. Compressed layers totaled 214 MiB. Cloud deployment and hosted verification pending.
+
 ### RATE-14 · Changed · Chart resource limits
 
 - **Before → after** — Check image headers before OpenCV decoding, bound PDF pages and scan dimensions, and process scans one at a time in source order. Limit failures reach both delivery modes and multipart preview.

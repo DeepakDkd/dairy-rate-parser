@@ -7,7 +7,7 @@ get_settings()  # Reject incomplete deployment configuration before serving traf
 
 app = FastAPI(
     title="Dairy Rate Parser",
-    description="Asynchronous PDF & multi-image milk rate chart extraction microservice.",
+    description="PDF and image rate chart extraction with direct or webhook delivery.",
     version="1.1.0",
 )
 

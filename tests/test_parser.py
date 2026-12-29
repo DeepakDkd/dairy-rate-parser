@@ -131,6 +131,7 @@ def test_health_endpoint() -> None:
     assert resp.status_code == 200
     body = resp.json()
     assert body["status"] == "healthy"
+    assert body["version"] == app.version
     assert body["service"] == "dairy-rate-parser"
 
 
