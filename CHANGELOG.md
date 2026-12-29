@@ -4,6 +4,12 @@ Paths are relative to this repository. Match RATE IDs with the sibling `dairy-ma
 
 ## 2026-12-29
 
+### RATE-18 · Added · Optional Lambda Function URL image
+
+- **Before → after** — The Lambda build target includes AWS Lambda Web Adapter 1.0.1 with a health probe. Default Docker builds retain standalone Uvicorn. Use sync on Lambda and keep async on a background-capable host.
+- **Where** — `Dockerfile` and manual deployment instructions in `README.md`.
+- **Checks** — 17 Python tests passed. Both images built for linux/amd64. Offline Runtime API simulation with a read-only filesystem verified authentication, payload handling and 414/414 prices in direct and callback modes. Production-configured multipart calls took 26.38 s first and 23.03 s warm locally. Live AWS verification pending.
+
 ### RATE-17 · Verified · Local operation with deployment paused
 
 - **Before → after** — Marked Cloud Run instructions as optional and guarded local setup against overwriting a configured environment. Existing Docker and parser behavior retained.

@@ -34,6 +34,53 @@ Jobs accept up to eight pages total. Images, embedded scans and scanned page ren
 python -m pytest tests -v
 ```
 
+## Lambda Function URL (manual deployment)
+
+Use the Dockerfile's `lambda` target for Lambda only. The [AWS Lambda Web Adapter](https://github.com/aws/aws-lambda-web-adapter) forwards Function URL events to Uvicorn on port 8000 and probes `/health`. Default Docker builds and local Python still run the original server.
+
+### Build and push
+
+Use PowerShell in this repository with Docker Desktop in Linux mode and AWS CLI v2 signed in to the intended account. Use a deployment identity allowed to push images and create the function, not DairyMate's S3 user. Check the account before continuing. Create the private ECR repository once.
+
+```powershell
+aws sts get-caller-identity
+$region = "ap-south-1"
+$name = "dairy-rate-parser"
+$account = aws sts get-caller-identity --query Account --output text
+$registry = "$account.dkr.ecr.$region.amazonaws.com"
+$tag = Get-Date -Format "yyyyMMddHHmmss"
+$image = "$registry/${name}:$tag"
+aws ecr create-repository --repository-name $name --region $region
+aws ecr get-login-password --region $region | docker login --username AWS --password-stdin $registry
+docker buildx build --target lambda --platform linux/amd64 --provenance=false --load -t $image .
+docker push $image
+Write-Output $image
+```
+
+### Configure in the Lambda console
+
+1. Select **Mumbai (ap-south-1) → Lambda → Create function → Container image**. Name it `dairy-rate-parser`. Browse ECR and select the tag printed above. Choose **x86_64**. Leave entry point, command and working directory overrides empty.
+2. Under Permissions create a new execution role with basic Lambda permissions (trust principal `lambda.amazonaws.com`, managed policy `AWSLambdaBasicExecutionRole`). Leave the function outside a VPC for outbound HTTPS. No S3 policy, AWS keys, database URL, additional layer or API Gateway is required.
+3. In **Configuration → General configuration → Edit**, choose **2048 MB**, **3 min 0 sec** and the default **512 MB** temporary storage. In **Configuration → Concurrency** reserve **2** and leave provisioned concurrency disabled. If the account cannot reserve two while leaving 100 unreserved, request a regional quota increase before going live.
+4. In **Configuration → Environment variables**, set `ENVIRONMENT=production`, `RATE_CHART_APP_URL=https://dairy-mate.vercel.app` (exact HTTPS origin) and `RATE_PARSER_SECRET_KEY` to the same random single-line secret as the Next.js server, at least 32 characters. Enter the secret privately. Leave port and adapter settings at their image defaults.
+5. In **Configuration → Function URL → Create function URL**, use **NONE** auth, **BUFFERED** invocation and no CORS. The console adds the [public invocation policy](https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html). This permits public traffic and billable invocations. FastAPI still requires the bearer secret on all parse routes. AWS_IAM would require SigV4 signing changes to DairyMate.
+
+### Verify before connecting DairyMate
+
+Copy the function URL into PowerShell. The first command should return healthy JSON. The second should return HTTP 401.
+
+```powershell
+$url = "https://YOUR-ID.lambda-url.ap-south-1.on.aws"
+Invoke-RestMethod "$url/health"
+curl.exe -i -X POST "$url/api/v1/parse?mode=sync" -H "Content-Type: application/json" -d "{}"
+```
+
+In a trusted local API client, POST to `$url/api/v1/parse-sync` with bearer authentication and both sample JPEGs as repeated multipart `files` fields. Check for `READY_FOR_REVIEW`, 114 cow prices and 300 buffalo prices. Check CloudWatch REPORT lines for Init Duration, Duration and Max Memory Used. Compare cold and warm requests. The [buffered limit](https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html) is 6 MB each way including the event or response envelope. The parser limits source files to 4 MiB combined.
+
+Only after verification, configure the Next.js server with `RATE_PARSER_URL` equal to the Function URL origin, `RATE_PARSER_MODE=sync`, and matching `RATE_PARSER_SECRET_KEY` and `RATE_CHART_APP_URL`. The app posts small JSON jobs with signed download links. Confirm an upload reaches review within the app's 150-second fetch timeout. Lambda's 180-second timeout does not extend that deadline. Keep async webhooks on a background-capable host because Lambda can freeze work after a 202 response.
+
+For updates, push a new tag and select **Deploy new image** in Lambda. Preserve the image digest in ECR while it is in use.
+
 ## Optional future Cloud Run deployment
 
 Deployment is paused. Local development requires no Google Cloud account or billing. Run these steps only after new approval.
